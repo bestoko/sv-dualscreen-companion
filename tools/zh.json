@@ -1,0 +1,558 @@
+{
+ " min this session": [
+  " 分钟（本次）",
+  " 分鐘（本次）"
+ ],
+ " seen": [
+  " 已发现",
+  " 已發現"
+ ],
+ "RESISTS": [
+  "抵抗",
+  "抵抗"
+ ],
+ "HEIGHT": [
+  "身高",
+  "身高"
+ ],
+ "BLUEBERRY": [
+  "蓝莓",
+  "藍莓"
+ ],
+ "SP. ATK": [
+  "特攻",
+  "特攻"
+ ],
+ "ATTACK": [
+  "攻击",
+  "攻擊"
+ ],
+ "MOVES": [
+  "招式",
+  "招式"
+ ],
+ "Last save": [
+  "上次保存",
+  "上次保存"
+ ],
+ "Sp. Atk": [
+  "特攻",
+  "特攻"
+ ],
+ "Attack": [
+  "攻击",
+  "攻擊"
+ ],
+ "LOW BATTERY": [
+  "电量低",
+  "電量低"
+ ],
+ "BERRIES": [
+  "树果",
+  "樹果"
+ ],
+ "FIND THE MOVE CURSOR": [
+  "查找招式光标",
+  "查找招式游標"
+ ],
+ "SEARCH BY NAME": [
+  "查找宝可梦",
+  "查找寶可夢"
+ ],
+ "Species base stats": [
+  "种族值",
+  "種族值"
+ ],
+ "Berries": [
+  "树果",
+  "樹果"
+ ],
+ "Looking for Pokémon nearby...": [
+  "正在查找附近的宝可梦…",
+  "正在查找附近的寶可夢…"
+ ],
+ "Looking for the opponent…": [
+  "正在查找对手…",
+  "正在查找對手…"
+ ],
+ "CHANGE": [
+  "更换",
+  "更換"
+ ],
+ "CHANGE THEME": [
+  "切换主题",
+  "切換主題"
+ ],
+ "SWITCHES": [
+  "换人",
+  "換人"
+ ],
+ "CAUGHT": [
+  "已捕获",
+  "已捕獲"
+ ],
+ "CHARGING": [
+  "充电中",
+  "充電中"
+ ],
+ "CLOSE": [
+  "关闭",
+  "關閉"
+ ],
+ "BATTLE": [
+  "对战",
+  "對戰"
+ ],
+ "DUAL-SCREEN COMPANION": [
+  "双屏伴侣",
+  "雙螢幕伴侶"
+ ],
+ "TIP": [
+  "提示",
+  "提示"
+ ],
+ "Using its Tera Type": [
+  "按太晶属性计算",
+  "按太晶屬性計算"
+ ],
+ "Walk a little and the arrow will point where you go.": [
+  "走几步，箭头就会指向前进方向。",
+  "走幾步，箭頭就會指向前進方向。"
+ ],
+ "Load your save:": [
+  "读取存档后",
+  "讀取存檔後"
+ ],
+ "Load your save to see your team": [
+  "读取存档后可查看同行队伍",
+  "讀取存檔後可查看同行隊伍"
+ ],
+ "Key": [
+  "重要物品",
+  "重要物品"
+ ],
+ "Battle": [
+  "对战",
+  "對戰"
+ ],
+ "Dual-screen": [
+  "双屏",
+  "雙螢幕"
+ ],
+ "STATS": [
+  "能力值",
+  "能力值"
+ ],
+ "MATCHUPS": [
+  "属性相克",
+  "屬性相剋"
+ ],
+ "SP. DEF": [
+  "特防",
+  "特防"
+ ],
+ "DEFENSE": [
+  "防御",
+  "防禦"
+ ],
+ "MONEY": [
+  "金钱",
+  "金錢"
+ ],
+ "Sp. Def": [
+  "特防",
+  "特防"
+ ],
+ "Defense": [
+  "防御",
+  "防禦"
+ ],
+ "TEAM": [
+  "队伍",
+  "隊伍"
+ ],
+ "SCARLET": [
+  "朱",
+  "朱"
+ ],
+ "YOU ARE IN": [
+  "所在位置",
+  "所在位置"
+ ],
+ "Team": [
+  "队伍",
+  "隊伍"
+ ],
+ "Status": [
+  "状态",
+  "狀態"
+ ],
+ "SUMMARY": [
+  "能力",
+  "能力"
+ ],
+ "Card": [
+  "名片",
+  "名片"
+ ],
+ "ABILITY": [
+  "特性",
+  "特性"
+ ],
+ "HEADING UP": [
+  "前进方向朝上",
+  "前進方向朝上"
+ ],
+ "INGREDIENTS": [
+  "食材",
+  "食材"
+ ],
+ "KITAKAMI": [
+  "北上乡",
+  "北上鄉"
+ ],
+ "HURTS IT": [
+  "弱点",
+  "弱點"
+ ],
+ "WEAK TO": [
+  "弱点",
+  "弱點"
+ ],
+ "TRAINER CARD": [
+  "训练家名片",
+  "訓練家名片"
+ ],
+ "Reading the Pokédex...": [
+  "正在读取图鉴…",
+  "正在讀取圖鑑…"
+ ],
+ "Reading the bag...": [
+  "正在读取背包…",
+  "正在讀取背包…"
+ ],
+ "MAP": [
+  "地图",
+  "地圖"
+ ],
+ "MATERIALS": [
+  "掉落物",
+  "掉落物"
+ ],
+ "MEDICINE": [
+  "回复道具",
+  "回覆道具"
+ ],
+ "BEST": [
+  "最佳",
+  "最佳"
+ ],
+ "TMs": [
+  "招式机",
+  "招式機"
+ ],
+ "Map": [
+  "地图",
+  "地圖"
+ ],
+ "Materials": [
+  "掉落物",
+  "掉落物"
+ ],
+ "Medicine": [
+  "回复道具",
+  "回覆道具"
+ ],
+ "Best switch:": [
+  "建议换上",
+  "建議換上"
+ ],
+ "Bag": [
+  "背包",
+  "背包"
+ ],
+ "TECHNICAL MACHINES": [
+  "招式学习器",
+  "招式學習器"
+ ],
+ "NATURE": [
+  "性格",
+  "性格"
+ ],
+ "NO EFFECT": [
+  "无效",
+  "無效"
+ ],
+ "NAME": [
+  "名字",
+  "名字"
+ ],
+ "NORTH UP": [
+  "北方朝上",
+  "北方朝上"
+ ],
+ "LV.": [
+  "等级",
+  "等級"
+ ],
+ "None": [
+  "无",
+  "無"
+ ],
+ "Needs your live position": [
+  "需要实时位置",
+  "需要實時位置"
+ ],
+ "No other Pokémon can battle.": [
+  "没有其他可以战斗的宝可梦。",
+  "沒有其他可以戰鬥的寶可夢。"
+ ],
+ "This pocket is empty.": [
+  "这个口袋是空的。",
+  "這個口袋是空的。"
+ ],
+ "No.": [
+  "编号",
+  "編號"
+ ],
+ "ITEM": [
+  "道具",
+  "道具"
+ ],
+ "KEY ITEMS": [
+  "重要物品",
+  "重要物品"
+ ],
+ "FACING": [
+  "朝向",
+  "朝向"
+ ],
+ "OTHER ITEMS": [
+  "其他道具",
+  "其他道具"
+ ],
+ "Other": [
+  "其他",
+  "其他"
+ ],
+ "PALDEA": [
+  "帕底亚",
+  "帕底亞"
+ ],
+ "WEIGHT": [
+  "体重",
+  "體重"
+ ],
+ "POKÉ BALLS": [
+  "精灵球",
+  "精靈球"
+ ],
+ "POKÉDEX": [
+  "图鉴",
+  "圖鑑"
+ ],
+ "HP": [
+  "HP",
+  "HP"
+ ],
+ "HP, Ability and item: unknown": [
+  "HP、特性和道具未知",
+  "HP、特性和道具未知"
+ ],
+ "BLUEBERRY POINTS": [
+  "蓝莓点数",
+  "藍莓點數"
+ ],
+ "LEAGUE POINTS": [
+  "联盟支付点",
+  "聯盟支付點"
+ ],
+ "Picnic": [
+  "野餐",
+  "野餐"
+ ],
+ "PAGE": [
+  "页码",
+  "頁碼"
+ ],
+ "RESET": [
+  "重置",
+  "重設"
+ ],
+ "Clock and battery: update Eden Duo": [
+  "更新 Eden Duo 可显示时间和电量",
+  "更新 Eden Duo 可顯示時間和電量"
+ ],
+ "ITS LEVEL": [
+  "对手等级",
+  "對手等級"
+ ],
+ "SWITCH SUGGESTIONS": [
+  "换人建议",
+  "換人建議"
+ ],
+ "From the species' types; abilities and Terastallizing not counted.": [
+  "仅按原始属性计算，不考虑特性和太晶化。",
+  "僅按原始屬性計算，不考慮特性和太晶化。"
+ ],
+ "Without your position the whole map is shown.": [
+  "未获取位置时显示完整地图。",
+  "未獲取位置時顯示完整地圖。"
+ ],
+ "Types only (no Ability). Tap TERASTALLIZED? if it uses it.": [
+  "仅考虑属性。对手太晶化后，请点「已太晶化？」。",
+  "僅考慮屬性。對手太晶化後，請點「已太晶化？」。"
+ ],
+ "TERA": [
+  "太晶",
+  "太晶"
+ ],
+ "TERA TYPE": [
+  "太晶属性",
+  "太晶屬性"
+ ],
+ "TREASURES": [
+  "宝物",
+  "寶物"
+ ],
+ "PLAY TIME": [
+  "游戏时间",
+  "遊戲時間"
+ ],
+ "YOUR TEAM": [
+  "同行队伍",
+  "同行隊伍"
+ ],
+ "YOUR POKÉMON": [
+  "我方宝可梦",
+  "我方寶可夢"
+ ],
+ "YOUR MOVES": [
+  "我方招式",
+  "我方招式"
+ ],
+ "Treasures": [
+  "宝物",
+  "寶物"
+ ],
+ "Tap the Pokémon you are battling (most likely first).": [
+  "点选正在对战的宝可梦，最可能的排在前面。",
+  "點選正在對戰的寶可夢，最可能的排在前面。"
+ ],
+ "Tap the number of the move the game's cursor is on. Move it and repeat until it lights up.": [
+  "点选游戏中光标所在的招式编号，移动光标后重复操作，直到招式高亮。",
+  "點選遊戲中游標所在的招式編號，移動游標後重復操作，直到招式高亮。"
+ ],
+ "Tap the Pokémon's first letter.": [
+  "按名字首字母选择宝可梦。",
+  "按名字首字母選擇寶可夢。"
+ ],
+ "Tap a Pokémon to see its summary.": [
+  "点选宝可梦查看能力。",
+  "點選寶可夢查看能力。"
+ ],
+ "Tap a pocket on the left; arrows turn pages.": [
+  "点选左侧口袋，使用箭头翻页。",
+  "點選左側口袋，使用箭頭翻頁。"
+ ],
+ "You, live": [
+  "实时位置",
+  "實時位置"
+ ],
+ "SPEED": [
+  "速度",
+  "速度"
+ ],
+ "SEEN": [
+  "已发现",
+  "已發現"
+ ],
+ "BACK": [
+  "返回",
+  "返回"
+ ],
+ "Speed": [
+  "速度",
+  "速度"
+ ],
+ "ZOOM": [
+  "缩放",
+  "縮放"
+ ],
+ "to see your team here": [
+  "这里会显示同行队伍",
+  "這裏會顯示同行隊伍"
+ ],
+ "caught": [
+  "已捕获",
+  "已捕獲"
+ ],
+ "companion": [
+  "伴侣",
+  "伴侶"
+ ],
+ "until you move": [
+  "移动后更新",
+  "移動後更新"
+ ],
+ "and the rival's card.": [
+  "和对手的资料。",
+  "和對手的資料。"
+ ],
+ "and, in battle, the opponent's card.": [
+  "对战时还可查看对手资料。",
+  "對戰時還可查看對手資料。"
+ ],
+ "BATTLE!": [
+  "对战！",
+  "對戰！"
+ ],
+ "WHO ARE YOU BATTLING?": [
+  "对手是哪只宝可梦？",
+  "對手是哪隻寶可夢？"
+ ],
+ "MAP SCRAMBLED?": [
+  "地图错乱？",
+  "地圖錯亂？"
+ ],
+ "NOT HERE? SEARCH BY NAME": [
+  "找不到？手动查找",
+  "找不到？手動查找"
+ ],
+ "TERASTALLIZED?": [
+  "已太晶化？",
+  "已太晶化？"
+ ],
+ "POKÉMON": [
+  "宝可梦",
+  "寶可夢"
+ ],
+ "Poké Balls": [
+  "精灵球",
+  "精靈球"
+ ],
+ "Pokédex": [
+  "图鉴",
+  "圖鑑"
+ ],
+ "CURSOR": [
+  "光标",
+  "游標"
+ ],
+ "POKÉMON SCARLET": [
+  "宝可梦 朱",
+  "寶可夢 朱"
+ ],
+ "POKÉMON VIOLET": [
+  "宝可梦 紫",
+  "寶可夢 紫"
+ ],
+ "W": [
+  "西",
+  "西"
+ ],
+ "National number": [
+  "按全国图鉴编号选择宝可梦。",
+  "按全國圖鑑編號選擇寶可夢。"
+ ]
+}

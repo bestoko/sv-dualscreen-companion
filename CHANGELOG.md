@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.0+rgdds.2
+
+基于上游 v0.10.0，适配 RG DDS 的 4∶3 下屏。请按游戏选择 Scarlet（朱）或 Violet（紫），将对应的 `.dsmod.zip` 直接导入 Eden Duo。若已安装旧版，请确认同一游戏只启用一个伴侣包。
+
+- 将画布调整到 1440×1080，同步调整触控区域。恢复中文启动页。
+- 默认简体中文，支持繁體中文、英语、西班牙语和自动选择。修正启动时提前缓存西语招式、特性和道具的问题。
+- 按游戏资源目录匹配宝可梦图标，按图鉴标签查找描述，修正呆火鳄等条目的错位和中文缺字。
+- 校正帕底亚地图纵坐标，过滤无效定位，减少地名与玩家标记重叠。
+
+已用 RG DDS、Eden Duo 1.4.1 和《朱》3.0.1 简中存档实测。《紫》已构建并校验，尚未真机测试。详见[改造说明和实机截图](https://github.com/bestoko/sv-dualscreen-companion/blob/main/docs/RG-DDS.md)。
+
 ## 0.10.0
 - **English and Spanish.** The interface follows the game's language: Spanish games get Spanish,
   every other language gets English. The new **Language / Idioma** setting in Eden Duo can force

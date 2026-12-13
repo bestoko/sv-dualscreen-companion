@@ -311,9 +311,9 @@ LOCAL NameList g_types = {nb_types, sizeof(nb_types), no_types, 24, 0, 0, "user:
 LOCAL NameList* const kLists[] = {&g_species, &g_moves, &g_items, &g_abil, &g_nat, &g_types};
 /* Pokédex and map texts (game only, no user: fallback). */
 LOCAL char nb_zkntype[48 * 1024], nb_zukan[320 * 1024], nb_place[48 * 1024];
-LOCAL u32 no_zkntype[1400], no_zukan[1400], no_place[1200];
+LOCAL u32 no_zkntype[1400], no_zukan[2048], no_place[1200];
 LOCAL NameList g_zkntype = {nb_zkntype, sizeof(nb_zkntype), no_zkntype, 1400, 0, 0, 0};
-LOCAL NameList g_zukan = {nb_zukan, sizeof(nb_zukan), no_zukan, 1400, 0, 0, 0};
+LOCAL NameList g_zukan = {nb_zukan, sizeof(nb_zukan), no_zukan, 2048, 0, 0, 0};
 LOCAL NameList g_place = {nb_place, sizeof(nb_place), no_place, 1200, 0, 0, 0};
 /* The map's own place names (ymap_place_name.dat), their labels (.tbl, AHTB) and where each one
  * goes (world/data/ui/ymap/ymap_place_name*_data, flatbuffers: pkNX PlaceNameDataTableArray =
@@ -577,10 +577,73 @@ LOCAL void parse_place_names(const u8* b, u32 n, u8 field) {
         if (!fb_field(b, n, e, 2, &pa) || !fb_deref(b, n, pa, &pt)) continue;
         MapLab* m = &g_mlab[g_mlab_n];
         m->x = fb_float(b, n, pt, 0); m->z = fb_float(b, n, pt, 2);
+        if (m->z >= 0) m->z = -(m->z > 0 ? m->z : fb_float(b, n, pt, 1));
         m->text = (u16)text; m->field = field;
         m->zoom = (u8)(fb_bool(b, n, e, 3) | (fb_bool(b, n, e, 4) << 1) | (fb_bool(b, n, e, 5) << 2));
         g_mlab_n++;
     }
+}
+/* AHTB labels use internal species IDs. Missing rows and alternate forms make
+ * the order of zukan_comment different from monsname and zkn_type. */
+LOCAL void index_comments(const u8* d, u32 n, NameList* list) {
+    if (n < 8 || memcmp(d, "AHTB", 4)) return;
+    u32 rows[1400] = {0}, off = 8, count = le32(d + 4), found = 0;
+    if (count > list->count) count = list->count;
+    if (count > list->maxn || list->maxn < 1400) return;
+    for (u32 i = 0; i < count; ++i) {
+        if (off + 10 > n) return;
+        u32 len = le16(d + off + 8);
+        off += 10;
+        if (off + len > n) return;
+        const u8* a = d + off;
+        off += len;
+        if (len < 21 || memcmp(a, "ZKN_COMMENT_", 12) || a[13] != '_') continue;
+        u32 id = 0, j = 14;
+        while (j < len && a[j] >= '0' && a[j] <= '9') id = id * 10 + a[j++] - '0';
+        if (!id || id >= 1400 || j + 4 > len || memcmp(a + j, "_000", 4)) continue;
+        rows[id] = list->off[i];
+        ++found;
+    }
+    if (found) {
+        list->buf[0] = 0;
+        memcpy(list->off, rows, sizeof(rows));
+        list->count = 1400;
+    }
+}
+
+/* The resource catalogue maps (internal species, form) to a separate model ID.
+ * For example Fuecoco is 909 in MyStatus/party data but uses pm1013. */
+typedef struct { u16 species, form; char path[144]; } IconEntry;
+LOCAL IconEntry g_icons[3000];
+LOCAL u32 g_icon_count;
+LOCAL void read_catalog(const EdenDsmodHostApi* h, u32 n) {
+    SvSrc m = {h, 0, 0, n, g_fbuf};
+    u64 root, vec; u32 len, out = 0;
+    if (!sv_fb_root(&m, &root) || !sv_fb_vec(&m, root, 1, &vec, &len)) return;
+    for (u32 i = 0; i < len && out < 3000; ++i) {
+        u64 t = sv_fb_vec_table(&m, vec, i);
+        u32 at, info, size;
+        if (!t || t >= n || !fb_field(g_fbuf,n,(u32)t,0,&at) || !fb_deref(g_fbuf,n,at,&info)) continue;
+        const char* path = fb_string(g_fbuf,n,(u32)t,6,&size);
+        if (!path || !size || size >= sizeof(g_icons[0].path)) continue;
+        IconEntry* e = &g_icons[out++];
+        e->species = (u16)sv_fb_u16(&m,info,0,0);
+        e->form = (u16)sv_fb_u16(&m,info,1,0);
+        memcpy(e->path, path, size);
+        e->path[size] = 0;
+    }
+    __atomic_store_n(&g_icon_count,out,__ATOMIC_RELEASE);
+}
+LOCAL const char* icon_path(u32 sp, u32 form) {
+    const char* base = 0;
+    u32 count = __atomic_load_n(&g_icon_count,__ATOMIC_ACQUIRE);
+    for (u32 i=0; i<count; ++i) {
+        const IconEntry* e = &g_icons[i];
+        if (e->species != sp) continue;
+        if (e->form == form) return e->path;
+        if (!e->form) base = e->path;
+    }
+    return base;
 }
 LOCAL int load_game_step(const EdenDsmodHostApi* h, u32 lang) {
     const char* why = "";
@@ -592,6 +655,10 @@ LOCAL int load_game_step(const EdenDsmodHostApi* h, u32 lang) {
         u32 n = sv_game_read(h, "avalon/data/waza_array.bin", g_fbuf, sizeof(g_fbuf) - 64, &why);
         if (!n) game_why("waza_array", why);
         else if (!parse_waza(h, n)) game_why("waza_array", "formato inesperado");
+        n = sv_game_read(h, "pokemon/catalog/catalog/poke_resource_table.trpmcatalog",
+                             g_fbuf, sizeof(g_fbuf)-64, &why);
+        if (n) read_catalog(h,n);
+
     } else if (g_game_step >= 8 && g_game_step < 11) {
         static const char* const extra[3] = {"zkn_type",
 #if SV_TITLE_ID == 0x01008F6008C5E000ULL
@@ -608,6 +675,13 @@ LOCAL int load_game_step(const EdenDsmodHostApi* h, u32 lang) {
         s_cat(&s, extra[k]); s_cat(&s, ".dat");
         u32 n = sv_game_read(h, path, g_fbuf, sizeof(g_fbuf) - 64, &why);
         if (!n || !text_to_list(g_fbuf, n, lists[k])) lists[k]->count = 0; /* optional: pages say "?" */
+        if (k == 1 && g_zukan.count) {
+            s_init(&s, path, sizeof(path));
+            s_cat(&s, "message/dat/"); s_cat(&s, lang_folder(lang)); s_cat(&s, "/common/");
+            s_cat(&s, extra[k]); s_cat(&s, ".tbl");
+            n = sv_game_read(h, path, g_fbuf, sizeof(g_fbuf)-64, &why);
+            index_comments(g_fbuf, n, &g_zukan);
+        }
     } else if (g_game_step >= 11 && g_game_step < GAME_STEPS) {
         char path[128];
         Str s; s_init(&s, path, sizeof(path));
@@ -716,15 +790,15 @@ typedef struct {
 } State;
 LOCAL State g;
 
-/* ---------- interface language (v0.10) ----------
- * English or Spanish. The "lang" setting (0 auto, 1 English, 2 Spanish) is read from the host; auto follows the save's language (MyStatus byte 0x07, 7 = Spanish):
- * Spanish games get Spanish, every other language English. Before the save is read, auto is
- * English. Game words (names, places...) always come from the game's own files, in its language. */
-LOCAL int g_en = 1, g_lang_seen;
+/* lang: 0 Simplified Chinese, 1 English, 2 Spanish, 3 Traditional Chinese, 4 Auto. */
+LOCAL int g_ui, g_en, g_lang_seen;
 LOCAL u32 g_lang_last;
 LOCAL s64 g_lang_flag;
-#define TR(es, en) (g_en ? (en) : (es))
-LOCAL int lang_auto_en(void) { return g_lang_seen ? g_lang_last != 7 : 1; }
+#define TR(es, en, cn, tw) (g_ui == 3 ? (tw) : g_ui == 0 ? (cn) : g_en ? (en) : (es))
+LOCAL int auto_ui(void) {
+    if (!g_lang_seen || g_lang_last == 9) return 0;
+    return g_lang_last == 10 ? 3 : g_lang_last == 7 ? 2 : 1;
+}
 LOCAL void lang_update(const EdenDsmodHostApi* h) {
     if (g.status_ok) { g_lang_seen = 1; g_lang_last = g.lang; }
     /* The manifest copies the flag into the derived value "sv.ui.lang": some hosts only answer
@@ -734,29 +808,30 @@ LOCAL void lang_update(const EdenDsmodHostApi* h) {
         g_lang_flag = h->get_i64(h->userdata, "sv.ui.lang", -1);
         if (g_lang_flag < 0) g_lang_flag = h->get_i64(h->userdata, "@flag:lang", 0);
     }
-    g_en = g_lang_flag == 1 ? 1 : g_lang_flag == 2 ? 0 : lang_auto_en();
+    g_ui = g_lang_flag == 4 ? auto_ui() : (int)g_lang_flag;
+    g_en = g_ui != 2;
 }
 
 LOCAL const char* status_short(u32 st) {
-    if (st & 7) return TR("DOR", "SLP");
-    if (st & 0x80) return TR("ENV+", "TOX");
-    if (st & 0x08) return TR("ENV", "PSN");
-    if (st & 0x10) return TR("QUE", "BRN");
-    if (st & 0x20) return TR("CON", "FRZ");
-    if (st & 0x40) return "PAR";
+    if (st & 7) return TR("DOR", "SLP", "睡眠", "睡眠");
+    if (st & 0x80) return TR("ENV+", "TOX", "剧毒", "劇毒");
+    if (st & 0x08) return TR("ENV", "PSN", "中毒", "中毒");
+    if (st & 0x10) return TR("QUE", "BRN", "灼伤", "灼傷");
+    if (st & 0x20) return TR("CON", "FRZ", "冰冻", "冰凍");
+    if (st & 0x40) return TR("PAR", "PAR", "麻痹", "麻痹");
     return "";
 }
 LOCAL const char* status_long(const Mon* m) {
-    if (m->egg) return TR("Huevo", "Egg");
-    if (m->hp == 0) return TR("Debilitado", "Fainted");
+    if (m->egg) return TR("Huevo", "Egg", "蛋", "蛋");
+    if (m->hp == 0) return TR("Debilitado", "Fainted", "濒死", "瀕死");
     u32 st = m->status;
-    if (st & 7) return TR("Dormido", "Asleep");
-    if (st & 0x80) return TR("Gravemente envenenado", "Badly poisoned");
-    if (st & 0x08) return TR("Envenenado", "Poisoned");
-    if (st & 0x10) return TR("Quemado", "Burned");
-    if (st & 0x20) return TR("Congelado", "Frozen");
-    if (st & 0x40) return TR("Paralizado", "Paralyzed");
-    return TR("Sano", "Healthy");
+    if (st & 7) return TR("Dormido", "Asleep", "睡眠", "睡眠");
+    if (st & 0x80) return TR("Gravemente envenenado", "Badly poisoned", "剧毒", "劇毒");
+    if (st & 0x08) return TR("Envenenado", "Poisoned", "中毒", "中毒");
+    if (st & 0x10) return TR("Quemado", "Burned", "灼伤", "灼傷");
+    if (st & 0x20) return TR("Congelado", "Frozen", "冰冻", "冰凍");
+    if (st & 0x40) return TR("Paralizado", "Paralyzed", "麻痹", "麻痹");
+    return TR("Sano", "Healthy", "正常", "正常");
 }
 
 LOCAL int refresh_party(const EdenDsmodHostApi* h, const KeyTable* kt);
@@ -1399,7 +1474,7 @@ LOCAL const char* species_name(u32 nat) {
     return name_or_num(&g_species, g_species_internal ? internal9((u16)nat) : nat, "#");
 }
 LOCAL const char* mon_name(const Mon* m) {
-    if (m->egg) return TR("Huevo", "Egg");
+    if (m->egg) return TR("Huevo", "Egg", "蛋", "蛋");
     if (m->nick[0]) return m->nick;
     return species_name(m->species);
 }
@@ -1408,6 +1483,7 @@ LOCAL void publish_card(u32 i, const Mon* m) {
     pi(K("sv.p", i, ".valid"), 1);
     pi(K("sv.p", i, ".species"), m->species);
     pi(K("sv.p", i, ".spr"), m->egg ? 0 : m->species);
+    pi(K("sv.p", i, ".icon"), m->egg ? 0 : (s64)m->species * 100 + m->form);
     pi(K("sv.p", i, ".has_spr"), !m->egg && sprite_present(m->species));
     pi(K("sv.p", i, ".form"), m->form);
     pi(K("sv.p", i, ".egg"), m->egg);
@@ -1419,7 +1495,7 @@ LOCAL void publish_card(u32 i, const Mon* m) {
     pi(K("sv.p", i, ".male"), m->gender == 0);
     pi(K("sv.p", i, ".female"), m->gender == 1);
     pi(K("sv.p", i, ".status"), m->status);
-    pt(K("sv.p", i, ".st"), m->hp == 0 ? TR("DEB", "FNT") : status_short(m->status));
+    pt(K("sv.p", i, ".st"), m->hp == 0 ? TR("DEB", "FNT", "濒死", "瀕死") : status_short(m->status));
     pt(K("sv.p", i, ".name"), mon_name(m));
     /* HP colour band like the games: green > 50%, yellow > 20%, red below. */
     u32 band = m->hpmax == 0 ? 0 : (m->hp * 100 > m->hpmax * 50 ? 0 : (m->hp * 100 > m->hpmax * 20 ? 1 : 2));
@@ -1437,7 +1513,7 @@ LOCAL void publish_type(const char* prefix, s64 idx, const char* suffix, u32 typ
     Str k; char key[96];
     s_init(&k, key, sizeof(key)); s_cat(&k, base); pi(key, type);
     s_init(&k, key, sizeof(key)); s_cat(&k, base); s_cat(&k, "n");
-    pt(key, name_or_num(&g_types, type, TR("Tipo ", "Type ")));
+    pt(key, name_or_num(&g_types, type, TR("Tipo ", "Type ", "属性 ", "屬性 ")));
 }
 
 /* Detail sheet of one party slot under "sv.d<slot>." (the manifest shows the selected one). */
@@ -1464,6 +1540,7 @@ LOCAL void publish_detail_pfx(const char* pfx, const Mon* m) {
     { Str s; s_init(&s, p_im, sizeof(p_im)); s_cat(&s, g_pfx); s_cat(&s, "im"); }
     pi(KS("valid"), 1);
     pt(KS("name"), mon_name(m));
+    pi(KS("icon"), m->egg ? 0 : (s64)m->species * 100 + m->form);
     pi(KS("spr"), m->egg ? 0 : m->species);
     pi(KS("has_spr"), !m->egg && sprite_present(m->species));
     pi(KS("level"), m->level);
@@ -1471,9 +1548,9 @@ LOCAL void publish_detail_pfx(const char* pfx, const Mon* m) {
     pi(KS("female"), m->gender == 1);
     pi(KS("shiny"), m->shiny);
     pt(KS("status"), status_long(m));
-    pt(KS("item"), m->item ? name_or_num(&g_items, m->item, TR("Objeto ", "Item ")) : TR("Ninguno", "None"));
-    pt(KS("ability"), name_or_num(&g_abil, m->ability, TR("Habilidad ", "Ability ")));
-    pt(KS("nature"), name_or_num(&g_nat, m->nature, TR("Natur. ", "Nature ")));
+    pt(KS("item"), m->item ? name_or_num(&g_items, m->item, TR("Objeto ", "Item ", "道具 ", "道具 ")) : TR("Ninguno", "None", "无", "無"));
+    pt(KS("ability"), name_or_num(&g_abil, m->ability, TR("Habilidad ", "Ability ", "特性 ", "特性 ")));
+    pt(KS("nature"), name_or_num(&g_nat, m->nature, TR("Natur. ", "Nature ", "性格 ", "性格 ")));
     publish_type(KS("tera"), -1, "", m->tera <= 18 ? m->tera : 0);
     pi(KS("tera_ok"), m->tera < 19);
 
@@ -1493,7 +1570,7 @@ LOCAL void publish_detail_pfx(const char* pfx, const Mon* m) {
         pi(K(KS("m"), j, ".valid"), mv != 0);
         if (!mv) continue;
         MoveInfo mi = move_info(mv);
-        pt(K(KS("m"), j, ".name"), name_or_num(&g_moves, mv, TR("Mov. ", "Move ")));
+        pt(K(KS("m"), j, ".name"), name_or_num(&g_moves, mv, TR("Mov. ", "Move ", "招式 ", "招式 ")));
         pi(K(KS("m"), j, ".known"), mi.ok);
         publish_type(KS("m"), j, ".t", mi.ok ? mi.type : 0);
         pi(K(KS("m"), j, ".cat"), mi.cat);
@@ -1502,7 +1579,7 @@ LOCAL void publish_detail_pfx(const char* pfx, const Mon* m) {
         if (mi.ok) { s_ch(&s, '/'); s_u(&s, mi.pp * (5 + m->ppups[j]) / 5, 0); }
         pt(K(KS("m"), j, ".pp"), g_val);
         s_init(&s, g_val, sizeof(g_val));
-        if (mi.ok && mi.power) { s_cat(&s, TR("Pot. ", "Pow. ")); s_u(&s, mi.power, 0); }
+        if (mi.ok && mi.power) { s_cat(&s, TR("Pot. ", "Pow. ", "威力 ", "威力 ")); s_u(&s, mi.power, 0); }
         pt(K(KS("m"), j, ".pow"), g_val);
     }
 
@@ -1519,8 +1596,8 @@ LOCAL void publish_detail_pfx(const char* pfx, const Mon* m) {
             if (mul == 0) { list = p_im; n = &nim; x = "x0"; lv = 4; }
             else if (mul == 16) { list = p_wk; n = &nwk; x = "x4"; lv = 0; }
             else if (mul == 8) { list = p_wk; n = &nwk; x = "x2"; lv = 1; }
-            else if (mul == 2) { list = p_rs; n = &nrs; x = TR("x0,5", "x0.5"); lv = 2; }
-            else if (mul == 1) { list = p_rs; n = &nrs; x = TR("x0,25", "x0.25"); lv = 3; }
+            else if (mul == 2) { list = p_rs; n = &nrs; x = TR("x0,5", "x0.5", "x0.5", "x0.5"); lv = 2; }
+            else if (mul == 1) { list = p_rs; n = &nrs; x = TR("x0,25", "x0.25", "x0.25", "x0.25"); lv = 3; }
             if (!list) continue;
             publish_type(list, *n, ".t", a);
             pt(K(list, *n, ".x"), x);
@@ -1533,8 +1610,8 @@ LOCAL void publish_detail_pfx(const char* pfx, const Mon* m) {
     }
     pi(KS("wk.n"), nwk); pi(KS("rs.n"), nrs); pi(KS("im.n"), nim);
     /* Battle sheet shows 6 weaknesses and 9 resistances; say how many more there are. */
-    { Str s; s_init(&s, g_val, sizeof(g_val)); if (nwk > 6) { s_cat(&s, TR("y ", "and ")); s_u(&s, nwk - 6, 0); s_cat(&s, TR(" más", " more")); } pt(KS("wk.more"), g_val); }
-    { Str s; s_init(&s, g_val, sizeof(g_val)); if (nrs > 9) { s_cat(&s, TR("y ", "and ")); s_u(&s, nrs - 9, 0); s_cat(&s, TR(" más", " more")); } pt(KS("rs.more"), g_val); }
+    { Str s; s_init(&s, g_val, sizeof(g_val)); if (nwk > 6) { s_cat(&s, TR("y ", "and ", "另有", "另有")); s_u(&s, nwk - 6, 0); s_cat(&s, TR(" más", " more", "种", "種")); } pt(KS("wk.more"), g_val); }
+    { Str s; s_init(&s, g_val, sizeof(g_val)); if (nrs > 9) { s_cat(&s, TR("y ", "and ", "另有", "另有")); s_u(&s, nrs - 9, 0); s_cat(&s, TR(" más", " more", "种", "種")); } pt(KS("rs.more"), g_val); }
     /* Base stats of the species/form. */
     {
         const GPers* pe = base_of(m);
@@ -1650,7 +1727,8 @@ LOCAL struct {
 } NS;
 LOCAL u64 ns_key(u16 a, u16 b, u16 c) { return (u64)a | ((u64)b << 16) | ((u64)c << 32); }
 LOCAL u32 ns_slot(u64 k) { u64 x = k * 0x9E3779B97F4A7C15ull; return (u32)(x >> 52) & (NS_TAB - 1); }
-LOCAL int ns_letter(u16 c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= 0xC0 && c < 0x250 && c != 0xD7 && c != 0xF7); }
+LOCAL int ns_han(u16 c) { return c >= 0x3400 && c <= 0x9FFF; }
+LOCAL int ns_letter(u16 c) { return ns_han(c) || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= 0xC0 && c < 0x250 && c != 0xD7 && c != 0xF7); }
 LOCAL void ns_build(void) {
     if (NS.built || !g_species.count) return;
     NS.npool = 0;
@@ -1665,9 +1743,9 @@ LOCAL void ns_build(void) {
             else if (c >= 0xE0 && c < 0xF0 && q[0] && q[1]) { c = ((c & 0x0F) << 12) | ((q[0] & 0x3F) << 6) | (q[1] & 0x3F); q += 2; }
             NS.pool[NS.npool++] = (u16)c; ++l;
         }
-        if (l < 3) { NS.npool = start; continue; }
+        if (l < 3 && !(l == 2 && ns_han(NS.pool[start]))) { NS.npool = start; continue; }
         NS.off[sp] = start; NS.len[sp] = (u8)l;
-        u64 k = ns_key(NS.pool[start], NS.pool[start + 1], NS.pool[start + 2]);
+        u64 k = ns_key(NS.pool[start], NS.pool[start + 1], l == 2 ? 0 : NS.pool[start + 2]);
         for (u32 i = ns_slot(k), tries = 0; tries < NS_TAB; i = (i + 1) & (NS_TAB - 1), ++tries)
             if (!NS.tab[i].key) { NS.tab[i].key = k; NS.tab[i].sp = (u16)sp; break; }
     }
@@ -1763,12 +1841,12 @@ LOCAL void ns_step(const EdenDsmodHostApi* h, u64 budget) {
         if (!p) continue;
         for (u32 o = 2; o + 6 <= 0x1000; o += 2) {
             u16 c0 = (u16)(p[o] | (p[o + 1] << 8));
-            if (!((c0 >= 'A' && c0 <= 'Z') || c0 == 0xC1 || c0 == 0xC9 || c0 == 0xCD || c0 == 0xD3 || c0 == 0xDA || c0 == 0xD1)) continue;
+            if (!(ns_han(c0) || (c0 >= 'A' && c0 <= 'Z') || c0 == 0xC1 || c0 == 0xC9 || c0 == 0xCD || c0 == 0xD3 || c0 == 0xDA || c0 == 0xD1)) continue;
             u16 c1 = (u16)(p[o + 2] | (p[o + 3] << 8));
-            if (c1 < 'a' || (c1 > 'z' && c1 < 0xC0)) continue;          /* names go on in lower case */
+            if (!ns_han(c0) && (c1 < 'a' || (c1 > 'z' && c1 < 0xC0))) continue;          /* names go on in lower case */
             u16 pv = (u16)(p[o - 2] | (p[o - 1] << 8));
             if (ns_letter(pv)) continue;
-            if (c0 == 'N' && c1 == 'v' && o + 16 <= 0x1000) {   /* "Nv. 27" */
+            if ((c0 == 'N' || c0 == 'L') && c1 == 'v' && o + 16 <= 0x1000) {   /* "Nv. 27" */
                 u32 j = o + 4;
                 if (p[j] == '.' && !p[j + 1]) j += 2;
                 while (j + 2 <= 0x1000 && (p[j] == ' ' || p[j] == 0xA0) && !p[j + 1]) j += 2;
@@ -1824,7 +1902,7 @@ LOCAL void ns_slots_read(const EdenDsmodHostApi* h) {
             if (NS.am[i].addr == NS.lslot) { e = &NS.am[i]; break; }
             if (!NS.am[i].addr) break;
         }
-        if (e && e->bw && rd(h, NS.lslot, b, sizeof(b)) && b[0] == 'N' && b[1] == 'v') {
+        if (e && e->bw && rd(h, NS.lslot, b, sizeof(b)) && (b[0] == 'N' || b[0] == 'L') && b[1] == 'v') {
             u32 j = 2, v = 0, d = 0;
             if (b[j] == '.') ++j;
             while (j < 8 && (b[j] == ' ' || b[j] == 0xA0)) ++j;
@@ -1939,6 +2017,14 @@ LOCAL int letter_of(const char* n) {
 }
 LOCAL u16 g_sp_cache[400]; LOCAL u32 g_sp_cache_n; LOCAL int g_sp_cache_letter = -1;
 LOCAL u32 sp_list(int letter, u16* out, u32 cap) { /* national numbers starting with that letter, A-Z */
+    if (g_lang_last == 9 || g_lang_last == 10) {
+        u32 n = 0, start = 1 + 40 * (u32)letter;
+        while (n < cap && n < 40 && start + n <= 1025) {
+            out[n] = (u16)(start + n);
+            ++n;
+        }
+        return n;
+    }
     if (letter != g_sp_cache_letter) {
         u32 n = 0;
         for (u32 nat = 1; nat <= 1025 && n < 400; ++nat)
@@ -1956,6 +2042,7 @@ LOCAL u32 sp_list(int letter, u16* out, u32 cap) { /* national numbers starting 
     return n;
 }
 LOCAL void publish_species_picker(int battle) {
+    pi("sv.sp.numeric", g_lang_last == 9 || g_lang_last == 10);
     pi("sv.sp.open", battle && g_sp_open);
     pi("sv.sp.letters", battle && g_sp_open && g_sp_letter < 0);
     pi("sv.sp.listing", battle && g_sp_open && g_sp_letter >= 0);
@@ -2187,13 +2274,13 @@ LOCAL void publish_battle(void) {
     if (species_only) pt("sv.opp.status", "");   /* its HP are unknown: never "Debilitado" */
     pi("sv.opp.n", S.nopp);
     {   /* how this rival was found, on the line under the sheet */
-        const char* how = g_has_chosen ? (g_chosen.addr ? TR("Rival elegido por ti", "Opponent chosen by you")
-                                                        : TR("Rival elegido por ti (por nombre)", "Opponent chosen by you (by name)"))
-                        : B.sponly ? TR("Rival detectado por su nombre en pantalla", "Opponent found by its name on screen")
+        const char* how = g_has_chosen ? (g_chosen.addr ? TR("Rival elegido por ti", "Opponent chosen by you", "手动指定的对手", "手動指定的對手")
+                                                        : TR("Rival elegido por ti (por nombre)", "Opponent chosen by you (by name)", "手动查找的对手", "手動查找的對手"))
+                        : B.sponly ? TR("Rival detectado por su nombre en pantalla", "Opponent found by its name on screen", "已根据画面中的名字识别对手", "已根據畫面中的名字識別對手")
                         : (ns_rival_any() && ns_rival_any() == o->species)
-                              ? TR("Rival detectado por su nombre (datos completos)", "Opponent found by its name (full data)")
-                        : L.hit ? TR("Rival detectado por el camino aprendido", "Opponent found by the learned path")
-                        : TR("Rival supuesto (toca Cambiar si no es)", "Opponent guessed (tap Change if wrong)");
+                              ? TR("Rival detectado por su nombre (datos completos)", "Opponent found by its name (full data)", "已按名字识别对手（完整资料）", "已按名字識別對手（完整資料）")
+                        : L.hit ? TR("Rival detectado por el camino aprendido", "Opponent found by the learned path", "已根据记录的位置识别对手", "已根據記錄的位置識別對手")
+                        : TR("Rival supuesto (toca Cambiar si no es)", "Opponent guessed (tap Change if wrong)", "推测的对手（有误请点更换）", "推測的對手（有誤請點更換）");
         pt("sv.opp.how", how);
     }
     pi("sv.opp.lvl_ok", o->stats_ok && !(species_only && !g_sp_level));
@@ -2210,27 +2297,27 @@ LOCAL void publish_battle(void) {
             pi(K("sv.opp.bs", k, ".up"), up); pi(K("sv.opp.bs", k, ".dn"), dn);
         }
         Str s; s_init(&s, g_val, sizeof(g_val));
-        if (pb && mb) { s_cat(&s, TR("Flechas: frente a tu ", "Arrows: against your ")); s_cat(&s, mon_name(me)); }
+        if (pb && mb) { s_cat(&s, TR("Flechas: frente a tu ", "Arrows: against your ", "箭头表示与我方的比较：", "箭頭表示與我方的比較：")); s_cat(&s, mon_name(me)); }
         pt("sv.opp.cmp", g_val);
     }
 
     /* Speed, from the two stats alone (no boosts, items, abilities or priority). */
-    const char* spd = TR("Velocidad desconocida", "Speed unknown");
-    if (species_only && !g_sp_level) spd = TR("Pon su nivel para comparar la velocidad", "Set its level to compare Speed");
+    const char* spd = TR("Velocidad desconocida", "Speed unknown", "速度未知", "速度未知");
+    if (species_only && !g_sp_level) spd = TR("Pon su nivel para comparar la velocidad", "Set its level to compare Speed", "设置对手等级以比较速度", "設置對手等級以比較速度");
     else if (species_only && o->stats_ok && me->stats_ok) {
         /* its IVs and nature are unknown: compare with the whole range at that level */
         const GPers* pe = base_of(o);
         u32 lv = o->level, b = pe ? pe->base[5] : 0;
         u32 lo = ((2 * b) * lv / 100 + 5) * 90 / 100, hi = ((2 * b + 31) * lv / 100 + 5) * 110 / 100;
         u32 a = me->stat[5];
-        spd = a > hi ? TR("Actúas primero (sin prioridad)", "You move first (no priority)")
-            : a < lo ? TR("El rival actúa primero", "The opponent moves first")
-                     : TR("Velocidad pareja: depende del rival", "Close Speed: depends on the opponent");
+        spd = a > hi ? TR("Actúas primero (sin prioridad)", "You move first (no priority)", "我方先手（不计优先度）", "我方先手（不計優先度）")
+            : a < lo ? TR("El rival actúa primero", "The opponent moves first", "对手先手", "對手先手")
+                     : TR("Velocidad pareja: depende del rival", "Close Speed: depends on the opponent", "速度接近，取决于对手的能力值", "速度接近，取決於對手的能力值");
     } else if (o->stats_ok && me->stats_ok) {
         u32 a = me->stat[5], b = o->stat[5];
-        spd = a > b ? TR("Seguramente actúas primero", "You most likely move first")
-            : a < b ? TR("Seguramente actúa primero el rival", "The opponent most likely moves first")
-                    : TR("Empate de velocidad", "Speed tie");
+        spd = a > b ? TR("Seguramente actúas primero", "You most likely move first", "我方很可能先手", "我方很可能先手")
+            : a < b ? TR("Seguramente actúa primero el rival", "The opponent most likely moves first", "对手很可能先手", "對手很可能先手")
+                    : TR("Empate de velocidad", "Speed tie", "速度相同", "速度相同");
     }
     pt("sv.opp.speed", spd);
 
@@ -2245,11 +2332,11 @@ LOCAL void publish_battle(void) {
         u32 cls = 0;
         if (me->moves[j] && mi.ok && typed && mi.cat != 0) {
             u32 mul = eff(mi.type, t1) * (t2 != t1 ? eff(mi.type, t2) : 2);
-            if (mul == 0) { txt = TR("No afecta", "No effect"); cls = 1; }
-            else if (mul <= 2) { txt = mul == 1 ? TR("x0,25 Poco eficaz", "x0.25 Resisted")
-                                                : TR("x0,5 Poco eficaz", "x0.5 Resisted"); cls = 2; }
+            if (mul == 0) { txt = TR("No afecta", "No effect", "没有效果", "沒有效果"); cls = 1; }
+            else if (mul <= 2) { txt = mul == 1 ? TR("x0,25 Poco eficaz", "x0.25 Resisted", "x0.25 效果不好", "x0.25 效果不好")
+                                                : TR("x0,5 Poco eficaz", "x0.5 Resisted", "x0.5 效果不好", "x0.5 效果不好"); cls = 2; }
             else if (mul == 4) { txt = "x1"; cls = 3; }
-            else { txt = mul == 16 ? TR("x4 Súper eficaz", "x4 Super effective") : TR("x2 Súper eficaz", "x2 Super effective"); cls = 4; }
+            else { txt = mul == 16 ? TR("x4 Súper eficaz", "x4 Super effective", "x4 效果绝佳", "x4 效果絕佳") : TR("x2 Súper eficaz", "x2 Super effective", "x2 效果绝佳", "x2 效果絕佳"); cls = 4; }
         }
         pt(K("sv.me.m", j, ".eff"), txt);
         pi(K("sv.me.m", j, ".effc"), cls);
@@ -2318,22 +2405,22 @@ LOCAL void publish_battle(void) {
         u32 nl = 0;
         #define LINE(bad_) do { pt(K(lp, nl, ""), line); pi(K(lp, nl, ".bad"), bad_); pi(K(lp, nl, ".ok"), !(bad_)); ++nl; } while (0)
         if (x->best_def_mul <= 2) {
-            s_init(&ls, line, sizeof(line)); s_cat(&ls, x->best_def_mul == 0 ? TR("Inmune a ", "Immune to ") : TR("Resistente a ", "Resists "));
-            s_cat(&ls, name_or_num(&g_types, x->best_def_t, TR("Tipo ", "Type "))); LINE(0);
+            s_init(&ls, line, sizeof(line)); s_cat(&ls, x->best_def_mul == 0 ? TR("Inmune a ", "Immune to ", "免疫", "免疫") : TR("Resistente a ", "Resists ", "抵抗", "抵抗"));
+            s_cat(&ls, name_or_num(&g_types, x->best_def_t, TR("Tipo ", "Type ", "属性 ", "屬性 "))); LINE(0);
         }
         if (x->type_mul >= 8) {
-            s_init(&ls, line, sizeof(line)); s_cat(&ls, TR("Eficaz por tipo (", "Type advantage (")); s_cat(&ls, name_or_num(&g_types, x->type_t, TR("Tipo ", "Type ")));
+            s_init(&ls, line, sizeof(line)); s_cat(&ls, TR("Eficaz por tipo (", "Type advantage (", "属性有利（", "屬性有利（")); s_cat(&ls, name_or_num(&g_types, x->type_t, TR("Tipo ", "Type ", "属性 ", "屬性 ")));
             s_cat(&ls, x->type_mul >= 16 ? ") x4" : ")"); LINE(0);
         } else if (x->move_mul >= 8) {
-            s_init(&ls, line, sizeof(line)); s_cat(&ls, name_or_num(&g_moves, x->move, TR("Mov. ", "Move "))); s_cat(&ls, TR(" supereficaz", " super effective")); LINE(0);
+            s_init(&ls, line, sizeof(line)); s_cat(&ls, name_or_num(&g_moves, x->move, TR("Mov. ", "Move ", "招式 ", "招式 "))); s_cat(&ls, TR(" supereficaz", " super effective", "效果绝佳", "效果絕佳")); LINE(0);
         } else if (x->type_mul <= 2) {
-            s_init(&ls, line, sizeof(line)); s_cat(&ls, TR("Su tipo es poco eficaz", "Its type is not very effective")); LINE(1);
+            s_init(&ls, line, sizeof(line)); s_cat(&ls, TR("Su tipo es poco eficaz", "Its type is not very effective", "对方属性效果不好", "對方屬性效果不好")); LINE(1);
         }
-        if (x->fast > 0) { s_init(&ls, line, sizeof(line)); s_cat(&ls, TR("Más rápido", "Faster")); LINE(0); }
+        if (x->fast > 0) { s_init(&ls, line, sizeof(line)); s_cat(&ls, TR("Más rápido", "Faster", "速度更快", "速度更快")); LINE(0); }
         if (x->worst_mul >= 8 && nl < 4) {
-            s_init(&ls, line, sizeof(line)); s_cat(&ls, TR("Débil frente a ", "Weak to ")); s_cat(&ls, name_or_num(&g_types, x->worst_t, TR("Tipo ", "Type "))); LINE(1);
+            s_init(&ls, line, sizeof(line)); s_cat(&ls, TR("Débil frente a ", "Weak to ", "弱点为", "弱點爲")); s_cat(&ls, name_or_num(&g_types, x->worst_t, TR("Tipo ", "Type ", "属性 ", "屬性 "))); LINE(1);
         }
-        if (nl == 0) { s_init(&ls, line, sizeof(line)); s_cat(&ls, TR("Sin ventaja clara", "No clear advantage")); LINE(0); }
+        if (nl == 0) { s_init(&ls, line, sizeof(line)); s_cat(&ls, TR("Sin ventaja clara", "No clear advantage", "无明显优势", "無明顯優勢")); LINE(0); }
         for (; nl < 4; ++nl) { pt(K(lp, nl, ""), ""); pi(K(lp, nl, ".bad"), 0); pi(K(lp, nl, ".ok"), 0); }
         #undef LINE
         #undef SK
@@ -2605,8 +2692,22 @@ LOCAL EdenDsmodBool load_image_impl(const EdenDsmodHostApi* host, const char* ke
     } else if (starts(key, "module:poke/")) {
         u32 v = parse_uint(key + 12), nat = v / 100, form = v % 100, sp = internal9((u16)nat);
         if (!nat) return EDEN_DSMOD_FALSE;
-        s_cat(&s, "pokemon/data/pm"); s_u4(&s, sp); s_cat(&s, "/pm"); s_u4(&s, sp); s_ch(&s, '_'); s_u(&s, form, 2);
-        s_cat(&s, "_00/icon/pm"); s_u4(&s, sp); s_ch(&s, '_'); s_u(&s, form, 2); s_cat(&s, "_00_00.bntx");
+        const char* resource = icon_path(sp, form);
+        if (resource) {
+            s_cat(&s, "pokemon/data/");
+            for (const char* c = resource; *c; ++c) {
+                s_ch(&s, *c);
+                if (*c == '/') {
+                    const char* next = c + 1;
+                    while (*next && *next != '/') ++next;
+                    if (!*next) s_cat(&s, "icon/");
+                }
+            }
+        } else {
+            if (__atomic_load_n(&g_icon_count, __ATOMIC_ACQUIRE)) return EDEN_DSMOD_FALSE;
+            s_cat(&s, "pokemon/data/pm"); s_u4(&s, sp); s_cat(&s, "/pm"); s_u4(&s, sp); s_ch(&s, '_'); s_u(&s, form, 2);
+            s_cat(&s, "_00/icon/pm"); s_u4(&s, sp); s_ch(&s, '_'); s_u(&s, form, 2); s_cat(&s, "_00_00.bntx");
+        }
     } else if (starts(key, "module:map/")) {
         /* the whole region in one picture (PokeDocs SV hash list): ymap_ter_*_1x1 */
         static const char* const maps[3][2] = {
@@ -2642,6 +2743,28 @@ LOCAL EdenDsmodBool load_image_impl(const EdenDsmodHostApi* host, const char* ke
                     g_tex_rgba[((u64)y * nw + x) * 4 + c] = (u8)(sum / 4);
                 }
         w = nw; hgt = nh;
+    }
+    /* The catalogue icons are bottom-aligned in a transparent square. Centre the
+     * visible pixels without stretching them. The compressed input is no longer needed. */
+    if (ok && starts(key, "module:poke/")) {
+        u32 left = w, top = hgt, right = 0, bottom = 0;
+        for (u32 y = 0; y < hgt; ++y) for (u32 x = 0; x < w; ++x) {
+            if (!g_tex_rgba[4 * (y * w + x) + 3]) continue;
+            if (x < left) left = x;
+            if (y < top) top = y;
+            if (x >= right) right = x + 1;
+            if (y >= bottom) bottom = y + 1;
+        }
+        if (left < right && top < bottom) {
+            u32 dx = right - left, dy = bottom - top;
+            u32 side = (dx > dy ? dx : dy) * 5 / 4;
+            memset(g_tex_file, 0, (size_t)side * side * 4);
+            for (u32 y = 0; y < dy; ++y)
+                memcpy(g_tex_file + 4 * (((side - dy) / 2 + y) * side + (side - dx) / 2),
+                       g_tex_rgba + 4 * ((top + y) * w + left), dx * 4);
+            memcpy(g_tex_rgba, g_tex_file, (size_t)side * side * 4);
+            w = hgt = side;
+        }
     }
     if (ok) { g_img_ok++; sink(receiver, w, hgt, g_tex_rgba, (size_t)w * hgt * 4); }
     else { g_img_fail++; img_fail_note(key + 7, n, why); }
@@ -2833,7 +2956,7 @@ LOCAL const GPers* pers_of(u32 nat) {
 /* Live position. The save block only holds where you were at the last save, but right after a
  * save (and right after loading) the player stands exactly there: find that float triple in
  * memory, then keep the copies that move as you walk. RaidCrawler's MapMagic gives the scale:
- * Paldea x 0..5000, z -5500..-500; Kitakami and Blueberry x 0..2000, z -2000..0. */
+ * Paldea x 0..5000, z -5000..0; Kitakami and Blueberry x 0..2000, z -2000..0. */
 #define POS_CANDS 384 /* v0.6.7 kept 24 and the device showed "copias 24": the live one was cut off */
 #define POS_HOLD 12   /* refreshes (3 s) a copy that stopped reading is still shown where it was */
 /* v0.7.5: the device showed the map flipping between north up and south up and the marker
@@ -2875,7 +2998,7 @@ LOCAL s32 atan2_deg(float x, float y) {
 }
 LOCAL s32 ang_diff(s32 a, s32 b) { s32 d = a - b; d %= 360; if (d < 0) d += 360; return d > 180 ? 360 - d : d; }
 LOCAL float fabsf_(float v) { return v < 0 ? -v : v; }
-LOCAL int pos_ok(float x, float z) { return x == x && z == z && x > -6000 && x < 12000 && z > -12000 && z < 6000; }
+LOCAL int pos_ok(float x, float z) { return x > 1 && x < 5000 && z < -1 && z > -5000; }
 /* A search keeps what it had (the copy followed and every copy that ever moved) and adds the
  * places that hold the saved position now. Copies that never moved are dropped only when the
  * list is getting full. */
@@ -2935,6 +3058,11 @@ LOCAL void pos_track(const EdenDsmodHostApi* h) {
         float v[3];
         PS.ok[i] = 0;
         if (PS.bad[i] || !rd(h, PS.addr[i], v, 12) || !pos_ok(v[0], v[2])) continue;
+        /* A released transform often reads as zero or an unrelated object. */
+        if (fabsf_(v[0] - PS.cx[i]) > 100 || fabsf_(v[2] - PS.cz[i]) > 100) {
+            PS.bad[i] = 1;
+            continue;
+        }
         PS.ok[i] = 1; PS.cx[i] = v[0]; PS.cz[i] = v[2];
         if (fabsf_(v[0] - PS.x0[i]) > 1.0f || fabsf_(v[2] - PS.z0[i]) > 1.0f) PS.moved[i] = 1;
     }
@@ -2986,7 +3114,7 @@ LOCAL void place_refresh(const EdenDsmodHostApi* h, const KeyTable* kt) {
     g_place_now.n_pos = n;
     if (n >= 12) {
         memcpy(&g_place_now.x, b, 4); memcpy(&g_place_now.y, b + 4, 4); memcpy(&g_place_now.z, b + 8, 4);
-        g_place_now.coords_ok = 1;
+        g_place_now.coords_ok = pos_ok(g_place_now.x, g_place_now.z);
         float x = g_place_now.x, y = g_place_now.y, z = g_place_now.z;
         if (g.ingame && pos_ok(x, z) && (!PS.bseen || x != PS.bx || z != PS.bz || y != PS.by)) {
             PS.bx = x; PS.by = y; PS.bz = z; PS.bseen = 1;
@@ -3053,7 +3181,7 @@ LOCAL void publish_bag(void) {
         pi(K("sv.bag.", i, ".valid"), ok);
         if (!ok) continue;
         const BagItem* it = &g_bag[ui.pouch][at];
-        pt(K("sv.bag.", i, ".name"), name_or_num(&g_items, it->id, TR("Objeto ", "Item ")));
+        pt(K("sv.bag.", i, ".name"), name_or_num(&g_items, it->id, TR("Objeto ", "Item ", "道具 ", "道具 ")));
         pi(K("sv.bag.", i, ".count"), it->count);
         pi(K("sv.bag.", i, ".id"), it->id);
         pi(K("sv.bag.", i, ".many"), ui.pouch != 8 && ui.pouch != 5); /* key items / TMs: no "x1" */
@@ -3124,9 +3252,11 @@ LOCAL void publish_dex(void) {
         s_cat(&s, " m"); pt("sv.dx.height", b);
         s_init(&s, b, sizeof(b)); s_dec1(&s, pe->weight, "kg"); pt("sv.dx.weight", b);
         pi("sv.dx.t1", pe->t1); pi("sv.dx.t2", pe->t2); pi("sv.dx.dual", pe->t2 != pe->t1);
-        pt("sv.dx.t1n", name_or_num(&g_types, pe->t1, TR("Tipo ", "Type "))); pt("sv.dx.t2n", name_or_num(&g_types, pe->t2, TR("Tipo ", "Type ")));
+        pt("sv.dx.t1n", name_or_num(&g_types, pe->t1, TR("Tipo ", "Type ", "属性 ", "屬性 "))); pt("sv.dx.t2n", name_or_num(&g_types, pe->t2, TR("Tipo ", "Type ", "属性 ", "屬性 ")));
     } else {
-        pt("sv.dx.text", nat ? (st == 1 ? "Aún no has visto a este Pokémon." : "Aún no sabes nada de este Pokémon.") : "");
+        pt("sv.dx.text", nat ? (st == 1
+            ? TR("Aún no has visto a este Pokémon.", "Not seen yet.", "尚未遇见这只宝可梦。", "尚未遇見這隻寶可夢。")
+            : TR("Aún no sabes nada de este Pokémon.", "No information yet.", "暂无这只宝可梦的资料。", "暫無這隻寶可夢的資料。")) : "");
     }
 }
 LOCAL u32 g_map_zoom; /* 0..3 = x1, x2, x4, x8 (module action "map_zoom" +1 / -1) */
@@ -3135,9 +3265,11 @@ LOCAL int g_map_rot;       /* "heading up" asked for (module action "map_rot") *
 LOCAL void publish_place(void) {
     static const char* const fields_es[3] = {"Paldea", "Kitakami", "Instituto Arándano"};
     static const char* const fields_en[3] = {"Paldea", "Kitakami", "Blueberry Academy"};
-    const char* const* fields = g_en ? fields_en : fields_es;
+    static const char* const fields_cn[] = {"帕底亚", "北上乡", "蓝莓学园"};
+    static const char* const fields_tw[] = {"帕底亞", "北上鄉", "藍莓學園"};
+    const char* const* fields = g_ui == 0 ? fields_cn : g_ui == 3 ? fields_tw : g_en ? fields_en : fields_es;
     pi("sv.map.ok", g_place_now.ok);
-    pt("sv.map.place", g_place_now.ok ? name_or_num(&g_place, (u32)g_place_now.location, TR("Lugar ", "Place ")) : TR("Desconocido", "Unknown"));
+    pt("sv.map.place", g_place_now.ok ? name_or_num(&g_place, (u32)g_place_now.location, TR("Lugar ", "Place ", "地点 ", "地點 ")) : TR("Desconocido", "Unknown", "未知", "未知"));
     pt("sv.map.field", g_place_now.field_ok && g_place_now.field >= 0 && g_place_now.field < 3 ? fields[g_place_now.field] : "");
     pi("sv.map.coords_ok", g_place_now.coords_ok);
     pi("sv.map.x", (s64)g_place_now.x);
@@ -3149,7 +3281,7 @@ LOCAL void publish_place(void) {
     int f = g_place_now.field_ok && g_place_now.field >= 0 && g_place_now.field < 3 ? (int)g_place_now.field : 0;
     int live = PS.shown;
     float x = live ? PS.lx : g_place_now.x, z = live ? PS.lz : g_place_now.z;
-    float span = f == 0 ? 5000.0f : 2000.0f, zoff = f == 0 ? 5500.0f : 2000.0f;
+    float span = f == 0 ? 5000.0f : 2000.0f, zoff = span;
     float u = x / span, v = (z + zoff) / span;
     int on = (g_place_now.coords_ok || live) && u >= 0 && u <= 1 && v >= 0 && v <= 1;
     /* zoom: the module crops the region picture around you (module:map key below), on a grid of
@@ -3206,11 +3338,14 @@ LOCAL void publish_place(void) {
     {
         static const char* const dirs_es[8] = {"Norte", "Noreste", "Este", "Sureste", "Sur", "Suroeste", "Oeste", "Noroeste"};
         static const char* const dirs_en[8] = {"North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest"};
-        const char* const* dirs = g_en ? dirs_en : dirs_es;
+        static const char* const dirs_cn[] = {"北","东北","东","东南","南","西南","西","西北"};
+        static const char* const dirs_tw[] = {"北","東北","東","東南","南","西南","西","西北"};
+        const char* const* dirs = g_ui == 0 ? dirs_cn : g_ui == 3 ? dirs_tw : g_en ? dirs_en : dirs_es;
         pt("sv.map.dir", live && PS.dir_ok ? dirs[((PS.heading + 22) / 45) % 8] : "");
     }
     {   /* place names inside the view: the zoom level each one is meant for */
         u32 k = 0;
+        float used_x[24], used_y[24];
         u8 want = zl == 0 ? 1 : zl == 1 ? 2 : 4;
         for (u32 i = 0; i < g_mlab_n && k < 24; ++i) {
             const MapLab* L2 = &g_mlab[i];
@@ -3225,6 +3360,12 @@ LOCAL void publish_place(void) {
                 su = (lu - u0) / vs; sv = (lv - v0) / vs;
                 if (su < 0.04f || su > 0.96f || sv < 0.03f || sv > 0.97f) continue;
             }
+            if (inview && fabsf_(su - mu) < 0.10f && fabsf_(sv - mv) < 0.075f) continue;
+            int overlaps = 0;
+            for (u32 j = 0; j < k; ++j)
+                if (fabsf_(su - used_x[j]) < 0.14f && fabsf_(sv - used_y[j]) < 0.06f) overlaps = 1;
+            if (overlaps) continue;
+            used_x[k] = su; used_y[k] = sv;
             pi(K("sv.map.l", k, ".ok"), 1);
             pi(K("sv.map.l", k, ".x"), (s64)(su * MAP_PX));
             pi(K("sv.map.l", k, ".y"), (s64)(sv * MAP_PX));
@@ -3401,25 +3542,25 @@ LOCAL void publish_cursor(const EdenDsmodHostApi* h) {
     Str d; s_init(&d, g_val, sizeof(g_val));
     if (CUR.found) {
         s_cat(&d, CUR.idx_ok ? TR("¡Encontrado! El ataque marcado se resalta abajo. Mándame una foto de esta línea.",
-                                  "Found! The selected move is highlighted below. Please report this line.")
+                                  "Found! The selected move is highlighted below. Please report this line.", "已找到！所选招式将在下屏高亮。", "已找到！所選招式將在下螢幕高亮。")
                              : TR("Encontrado, pero ahora no se lee (normal fuera del menú de ataques).",
-                                  "Found, but not readable right now (normal outside the move menu)."));
+                                  "Found, but not readable right now (normal outside the move menu).", "已找到，暂时无法读取（离开招式菜单时属正常现象）。", "已找到，暫時無法讀取（離開招式選單時屬正常現象）。"));
     } else if (CUR.phase == 1 || CUR.phase == 3) {
         u64 done = CUR.pos > CUR.lo ? (CUR.pos - CUR.lo) * 100 / (2 * SCAN_HALF) : 0;
-        s_cat(&d, TR("Buscando... no muevas el cursor (", "Searching... don't move the cursor (")); s_u(&d, done, 0); s_cat(&d, " %)");
+        s_cat(&d, TR("Buscando... no muevas el cursor (", "Searching... don't move the cursor (", "搜索中，请勿移动光标（", "搜尋中，請勿移動游標（")); s_u(&d, done, 0); s_cat(&d, " %)");
     } else if (CUR.phase == 2) {
         s_cat(&d, TR("Bien. Ahora mueve el cursor a OTRO ataque y toca su número.",
-                     "Good. Now move the cursor to ANOTHER move and tap its number."));
+                     "Good. Now move the cursor to ANOTHER move and tap its number.", "请把光标移到其他招式，再点选对应编号。", "請把游標移到其他招式，再點選對應編號。"));
     } else if (CUR.phase == 4) {
-        s_cat(&d, TR("Quedan ", "")); s_u(&d, CUR.n, 0); s_cat(&d, CUR.overflow ? "+" : "");
+        s_cat(&d, TR("Quedan ", "", "还剩", "還剩")); s_u(&d, CUR.n, 0); s_cat(&d, CUR.overflow ? "+" : "");
         s_cat(&d, TR(" posibles. Mueve el cursor a otro ataque y toca su número.",
-                     " left. Move the cursor to another move and tap its number."));
+                     " left. Move the cursor to another move and tap its number.", "个候选。请移动光标并点选另一招式的编号。", "個候選。請移動游標並點選另一招式的編號。"));
     } else if (CUR.none) {
         s_cat(&d, TR("No ha salido nada. Toca REINICIAR y prueba otra vez (sin mover el cursor mientras busca).",
-                     "Nothing found. Tap RESET and try again (don't move the cursor while it searches)."));
+                     "Nothing found. Tap RESET and try again (don't move the cursor while it searches).", "未找到。请点重置后重试，搜索时不要移动光标。", "未找到。請點重設後重試，搜尋時不要移動游標。"));
     } else {
         s_cat(&d, TR("Abre «Luchar», pon el cursor en un ataque y toca su número aquí.",
-                     "Open \"Fight\", put the cursor on a move and tap its number here."));
+                     "Open \"Fight\", put the cursor on a move and tap its number here.", "打开「战斗」，将光标移到招式上，在这里点选对应编号。", "打開「戰鬥」，將游標移到招式上，在這裏點選對應編號。"));
     }
     pt("sv.cur.text", g_val);
     s_init(&d, g_val, sizeof(g_val));
@@ -3527,20 +3668,20 @@ LOCAL void publish(const EdenDsmodHostApi* h) {
     int have_data = (g_gpers_n || g_personal_n) && (g_gmove_n || g_movedata_n) && g_moves.count > 1;
     {
         Str s; s_init(&s, g_status_problem, sizeof(g_status_problem));
-        s_cat(&s, TR("Sin datos del juego - ", "No game data - "));
-        s_cat(&s, g_game_why[0] ? g_game_why : TR("motivo desconocido", "unknown reason"));
+        s_cat(&s, TR("Sin datos del juego - ", "No game data - ", "无游戏数据 - ", "無遊戲資料 - "));
+        s_cat(&s, g_game_why[0] ? g_game_why : TR("motivo desconocido", "unknown reason", "未知原因", "未知原因"));
     }
     pt("sv.status",
        !g.build_ok      ? TR("Versión del juego no soportada (hace falta la 3.0.0 o 3.0.1)",
-                             "Unsupported game version (3.0.0 or 3.0.1 needed)")
-       : !g.keytable_ok ? TR("Esperando a la partida...", "Waiting for your save...")
-       : !g.party_ok    ? TR("Leyendo equipo...", "Reading your team...")
-       : g_game_step < GAME_STEPS ? TR("Leyendo datos del juego...", "Reading the game data...")
+                             "Unsupported game version (3.0.0 or 3.0.1 needed)", "需要游戏版本 3.0.0 或 3.0.1", "需要遊戲版本 3.0.0 或 3.0.1")
+       : !g.keytable_ok ? TR("Esperando a la partida...", "Waiting for your save...", "正在等待存档…", "正在等待存檔…")
+       : !g.party_ok    ? TR("Leyendo equipo...", "Reading your team...", "正在读取队伍…", "正在讀取隊伍…")
+       : g_game_step < GAME_STEPS ? TR("Leyendo datos del juego...", "Reading the game data...", "正在读取游戏数据…", "正在讀取遊戲資料…")
        : !have_data     ? g_status_problem
        : g.cross_ok     ? "OK"
-                        : TR("OK - aviso: MyStatus no coincide", "OK - warning: MyStatus mismatch"));
-    pi("sv.lang_en", lang_auto_en());
-    pi("sv.en", g_en);
+                        : TR("OK - aviso: MyStatus no coincide", "OK - warning: MyStatus mismatch", "警告：训练家数据不匹配", "警告：訓練家資料不匹配"));
+    pi("sv.auto_ui", auto_ui());
+    pi("sv.en", g_ui == 1);
     pi("sv.warn", !(g.build_ok && g.keytable_ok && g.party_ok && g.cross_ok && have_data));
     if (g.money_ok) pi("sv.money", g.money);
     if (g.lp_ok) pi("sv.lp", g.lp);
@@ -3598,6 +3739,7 @@ LOCAL void* create(const EdenDsmodHostApi* host, const char* config_json) {
     g.build_ok = supports_build(hex) == EDEN_DSMOD_TRUE;
     for (size_t i = 0; i < sizeof(kLists) / sizeof(kLists[0]); ++i) { kLists[i]->count = 0; kLists[i]->tries = 0; }
     g_personal_n = g_movedata_n = 0;
+    g_icon_count = 0; g_mlab_n = g_mlab_files = 0;
     g_gpers_n = g_gmove_n = 0; g_gtext_n = 0; g_species_internal = 0; g_game_step = 0; g_game_why[0] = 0;
     memset(g_gmove, 0, sizeof(g_gmove));
     memset(g_spr_known, 0, sizeof(g_spr_known));
@@ -3629,7 +3771,12 @@ LOCAL void sample(void* inst, const EdenDsmodHostApi* h) {
         u64 now = h->get_tick ? h->get_tick(h->userdata) : g.next_refresh;
         if (now >= g.next_refresh) {
             refresh(h);
-            if (g.status_ok && g_game_step < GAME_STEPS && game_trylock()) { load_game_step(h, g.lang); game_unlock(); }
+            if (g.status_ok && g_game_step < GAME_STEPS && game_trylock()) {
+                /* MyStatus can be zero-filled while the title screen is loading. */
+                if (g_game_step < 2 || (g.lang >= 1 && g.lang <= 10 && g.lang != 6))
+                    load_game_step(h, g.lang);
+                game_unlock();
+            }
             else if (g_game_step >= GAME_STEPS && (g.refreshes % 4) == 0) load_reference(h);
             pages_refresh(h);
             g.refreshes++;

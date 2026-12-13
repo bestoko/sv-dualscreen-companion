@@ -320,13 +320,17 @@ int main(int argc, char** argv) {
     }
     CHECK(geti("sv.bad_reads") == 0, "bad reads %lld", (long long)geti("sv.bad_reads"));
 
-    /* v0.10: interface language. A Spanish save on "auto" is Spanish; the setting forces English. */
-    CHECK(geti("sv.lang_en") == 0 && geti("sv.en") == 0, "Spanish save -> Spanish (lang_en %lld en %lld)",
-          (long long)geti("sv.lang_en"), (long long)geti("sv.en"));
+    CHECK(!strcmp(gett("sv.p1.st"), "濒死"), "default Simplified Chinese");
+    flag_lang = 3;
+    for (int t = 0; t < 20; ++t, ++tick_now) m->sample(inst, &h);
+    CHECK(!strcmp(gett("sv.d1.status"), "瀕死"), "Traditional Chinese");
+    flag_lang = 4;
+    for (int t = 0; t < 20; ++t, ++tick_now) m->sample(inst, &h);
+    CHECK(geti("sv.auto_ui") == 2, "Spanish save -> Spanish");
     CHECK(!strcmp(gett("sv.p1.st"), "DEB"), "fainted short status in Spanish (%s)", gett("sv.p1.st"));
     flag_lang = 1;
     for (int t = 0; t < 20; ++t, ++tick_now) m->sample(inst, &h);
-    CHECK(geti("sv.en") == 1 && geti("sv.lang_en") == 0, "setting English (en %lld)", (long long)geti("sv.en"));
+    CHECK(geti("sv.en") == 1 && geti("sv.auto_ui") == 2, "setting English (en %lld)", (long long)geti("sv.en"));
     CHECK(!strcmp(gett("sv.p1.st"), "FNT"), "fainted short status in English (%s)", gett("sv.p1.st"));
     CHECK(!strcmp(gett("sv.d1.status"), "Fainted"), "fainted long status in English (%s)", gett("sv.d1.status"));
     CHECK(!strcmp(gett("sv.d0.item"), "None") || strncmp(gett("sv.d0.item"), "Item ", 5) == 0 || gett("sv.d0.item")[0],
@@ -334,7 +338,7 @@ int main(int argc, char** argv) {
     flag_lang = 2;
     for (int t = 0; t < 20; ++t, ++tick_now) m->sample(inst, &h);
     CHECK(geti("sv.en") == 0 && !strcmp(gett("sv.d1.status"), "Debilitado"), "setting Spanish (%s)", gett("sv.d1.status"));
-    flag_lang = 0;
+    flag_lang = 4;
     for (int t = 0; t < 20; ++t, ++tick_now) m->sample(inst, &h);
 
     /* Torn read: corrupt one byte of the encrypted party; the module must keep the last good copy. */

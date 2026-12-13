@@ -28,7 +28,7 @@ objetos, Pokédex…), iconos BNTX de objetos y Pokémon (BC1–BC7 y ASTC con e
 El mapa no es una imagen: son piezas `appli/tex/ymap_ter_small/ymap_ter_small_CC_RR/` (Paldea
 10×10, las DLC 4×4; CC = columna de oeste a este, RR = fila de sur a norte). El módulo las une
 en un mosaico de 2048 px y lo recorta para el zoom. Escala: Paldea `u = x/5000`,
-`v = (z+5500)/5000`; Kitakami y Arándano con 2000 y desfase 2000 (RaidCrawler).
+`v = (z+5000)/5000`; Kitakami y Arándano con 2000 y desfase 2000 (RaidCrawler).
 
 ## Idioma de la interfaz
 

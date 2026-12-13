@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes packages/<Game>/dualscreen/{manifest.json, art/, font/} for the Scarlet/Violet
-companion. 1240x1080 canvas (the AYN Thor's second screen).
+companion. 1440x1080 canvas (RG DDS).
 
 v0.8 look ("D"): dark night background, slanted panels and tabs, Barlow Condensed (SIL OFL)
 with leaning headings (Eden Duo runtime 22 "italic"; older runtimes draw them upright), the
@@ -18,7 +18,7 @@ import pathlib
 import shutil
 import sys
 
-VERSION = "v0.10.0"
+VERSION = "v0.10.0+rgdds.2"
 GAMES = {
     "PokemonScarlet": {"title_id": "0100A3D008C5C000", "name": "Pokemon Scarlet dual screen",
                         "title": "Pokémon Escarlata", "title_en": "Pokémon Scarlet",
@@ -174,7 +174,7 @@ def party_cards():
         r(img([X, Y, 560, 130], A("card_sel.png")), "ui.show{i}"),
         r(img([X + 22, Y + 8, 100, 114], bind="sv.d{i}.t1", src_names=GEM_SRC), "ui.gem{i}"),
         r(img([X + 22, Y + 8, 100, 114], A("gem_ko.png")), "sv.p{i}.fainted"),
-        r(img([X + 38, Y + 30, 68, 68], A("ball_ph.png"), hide_bind="sv.p{i}.has_spr", keep_max=0)),
+        r(img([X + 8, Y - 2, 128, 128], bind="sv.p{i}.icon", src_format="module:poke/%d", hide_bind="sv.p{i}.has_spr", keep_max=0)),
         r(img([X + 8, Y - 2, 128, 128], bind="sv.p{i}.spr", src_format=SPRITE), "sv.p{i}.has_spr"),
         r(lab([X + 140, Y + 5, 300, 44], bind="sv.p{i}.name", scale=9, color=HEAD, **IT)),
         r(img([X + 404, Y + 16, 28, 28], A("star.png")), "sv.p{i}.shiny"),
@@ -206,7 +206,7 @@ def detail_template():
         lab([X + 22, Y + 30, 440, 56], bind="sv.sel.name", scale=11, color=HEAD, **IT, **V),
         lab([X + 470, Y + 14, 50, 20], "NV.", scale=3, color=GREY, **V),
         val([X + 476, Y + 30, 104, 56], "sv.sel.level", scale=11, color=ACC2, align="right", **IT, **V),
-        img([X + 50, Y + 120, 140, 140], A("ball_ph.png"), need_bind="sv.sel.valid", hide_bind="sv.sel.has_spr",
+        img([X + 20, Y + 94, 200, 200], bind="sv.sel.icon", src_format="module:poke/%d", need_bind="sv.sel.valid", hide_bind="sv.sel.has_spr",
             keep_max=0),
         img([X + 20, Y + 94, 200, 200], bind="sv.sel.spr", src_format=SPRITE, need_bind="sv.sel.has_spr"),
         img([X + 196, Y + 100, 30, 30], A("star.png"), need_bind="sv.sel.shiny"),
@@ -529,8 +529,6 @@ def battle_page():
     w.append(lab([X2, 860, 700, 30], "No hay otros Pokémon que puedan luchar.", scale=5, color=GREY,
                  need_bind=bgate("ui.b.snone", "sv.sugg.open != 0 && sv.sugg.n == 0")))
     w += [
-        lab([24, 1052, 1192, 12], bind="sv.scan.text", scale=2, color="#FFFFE08A"),
-        lab([24, 1066, 1192, 12], bind="sv.learn.text", scale=2, color="#FFB8F0FF"),
     ]
     # -- guided search for the game's move-list cursor (v0.8.2)
     CO = "sv.cur.open"
@@ -600,12 +598,18 @@ def battle_page():
         img([X + 560, Y + 8, 170, 44], A("pill.png"), need_bind=SO),
         lab([X + 560, Y + 16, 170, 28], "VOLVER", scale=5, color=WHITE, align="center", **IT, need_bind=SO),
         tap([X + 556, Y + 2, 178, 56], "sp_back", need_bind=SO),
-        lab([X, Y + 76, 700, 30], "Toca la primera letra del Pokémon.", scale=5, color=GREY, need_bind=SL),
+        lab([X, Y + 76, 700, 30], "Toca la primera letra del Pokémon.", scale=5, color=GREY,
+            need_bind=SL, hide_bind="sv.sp.numeric", keep_max=0),
+        lab([X, Y + 76, 700, 30], "Número nacional", _en="National number", scale=5, color=GREY,
+            need_bind=SL, hide_bind="sv.sp.numeric", keep_min=1),
     ]
     for k in range(26):
         cx, cy = X + (k % 7) * 104, Y + 126 + (k // 7) * 100
         w += [img([cx, cy, 96, 90], A("pickcell.png"), need_bind=SL),
-              lab([cx, cy + 20, 96, 48], chr(65 + k), scale=10, color=INK, align="center", **IT, need_bind=SL),
+              lab([cx, cy + 20, 96, 48], chr(65 + k), scale=10, color=INK, align="center", **IT,
+                  need_bind=SL, hide_bind="sv.sp.numeric", keep_max=0),
+              lab([cx, cy + 33, 96, 26], f"{40*k+1}-{min(1025,40*k+40)}", scale=3, color=INK,
+                  align="center", need_bind=SL, hide_bind="sv.sp.numeric", keep_min=1),
               tap([cx, cy, 96, 90], f"spl{k}", need_bind=SL)]
     rs = dict(repeat=16, repeat_cols=4, repeat_dx=180, repeat_row_dy=134)
     sx, sy = X, Y + 76
@@ -817,9 +821,7 @@ def map_page():
           val([X + 174, Y + 686, 100, 34], "sv.map.pz", scale=6, color=INK, need_bind="sv.map.on"),
           img([X + 20, Y + 728, 244, 42], A("pill2.png")),
           lab([X + 20, Y + 737, 244, 26], "¿MAPA REVUELTO?", scale=5, color=SOFT, align="center", **IT),
-          tap([X + 16, Y + 724, 252, 50], "map_flip"),
-          lab([X + 16, Y + 782, 252, 20], bind="sv.map.diag", scale=2, color=GREY, wrap_width=252, max_lines=5),
-          lab([X + 16, Y + 868, 252, 20], bind="sv.map.why", scale=2, color=HURT_T, wrap_width=252, max_lines=3)]
+          tap([X + 16, Y + 724, 252, 50], "map_flip")]
     return {"id": "map", "widgets": w + tab_bar("map")}
 
 
@@ -1076,12 +1078,8 @@ def _gated(w, on, gate="ui.light", gate_off="ui.dark", pre_off="ui.D|", pre_on="
     return [w]
 
 
-# ---------------------------------------------------------------- English / Spanish (v0.10)
-# Same idea as the theme: a widget with words is written twice, the Spanish one and an English
-# copy, each shown only in its language. The language is the setting "lang" (0 auto, 1 English,
-# 2 Spanish); auto follows the save's language, which the module publishes as "sv.lang_en"
-# (Spanish saves -> Spanish, any other language -> English). Game words (names, places, moves)
-# come from the game's own files and are already in the game's language.
+# Localized labels and value lists. Keep game data in the save language.
+ZH = json.loads(pathlib.Path(__file__).with_name("zh.json").read_text(encoding="utf8"))
 EN = {
     " min de sesión": " min this session", " vistos": " seen",
     "AGUANTA": "RESISTS", "AGUANTA BIEN": "RESISTS", "ALTURA": "HEIGHT", "ARÁNDANO": "BLUEBERRY",
@@ -1170,30 +1168,61 @@ def _en_copy(w):
 def localize(pages):
     LANG_GATES.clear()
     _LANG_NAMES.clear()
-    # derived "sv.ui.lang": the module reads the setting from here (some hosts answer "@flag:"
-    # reads from a module's sample() with the fallback only)
-    LANG_GATES.extend([{"name": "sv.ui.lang", "expr": "@flag:lang"},
-                       {"name": "ui.en", "expr": "@flag:lang == 1 || (@flag:lang == 0 && sv.lang_en != 0)"},
-                       {"name": "ui.es", "expr": "!ui.en"}])
-    missing = set()
+    LANG_GATES.append({"name": "sv.ui.lang", "expr": "@flag:lang"})
+    langs = ("cn", "en", "es", "tw")
+    for i, lang in enumerate(langs):
+        LANG_GATES.append({"name": "ui." + lang,
+                           "expr": f"@flag:lang == {i} || (@flag:lang == 4 && sv.auto_ui == {i})"})
     for page in pages:
         out = []
         for w in page["widgets"]:
-            e = _en_copy(w)
-            if e is None:
-                if w.get("type") == "label" and isinstance(w.get("text"), str) and len(w["text"]) > 1 \
-                        and any(c.isalpha() for c in w["text"]) and w["text"] not in EN and "_en" not in w \
-                        and not w["text"].startswith("v0."):
-                    missing.add(w["text"])
-                w = dict(w); w.pop("_en", None); w.pop("_en_names", None)
-                out.append(w)
+            en = _en_copy(w)
+            es = {k: v for k, v in w.items() if k not in ("_en", "_en_names")}
+            en = en or es
+            key = "suffix" if en["type"] == "value" else "text"
+            word = en.get(key)
+            if word not in ZH and "_en_names" not in w:
+                if en != es:
+                    raise ValueError(word)
+                out.append(es)
                 continue
-            w = dict(w); w.pop("_en", None); w.pop("_en_names", None)
-            out += _gated(w, False, "ui.en", "ui.es", "ui.S|", "ui.E|", LANG_GATES, _LANG_NAMES) \
-                + _gated(e, True, "ui.en", "ui.es", "ui.S|", "ui.E|", LANG_GATES, _LANG_NAMES)
+            for lang in langs:
+                v = dict(es if lang == "es" else en)
+                if lang in ("cn", "tw"):
+                    if "_en_names" in w:
+                        v["names"] = (["星期" + c for c in "日一二三四五六"] if len(v["names"]) == 7
+                                      else [""] + [f"{i}月" for i in range(1, 13)])
+                    else:
+                        v[key] = ZH[word][int(lang == "tw")]
+                        width = v.get("_box_w", v["rect"][2])
+                        if width and not v.get("wrap_width") and key == "text":
+                            v["text_scale"] = min(v["text_scale"], max(2, int(width * 1.15 / (5 * len(v[key])))))
+                out.extend(_gated(v, True, "ui." + lang, pre_on="ui." + lang + "|",
+                                  gates=LANG_GATES, names=_LANG_NAMES))
         page["widgets"] = out
-    if missing:
-        print("sin traducir:", sorted(missing), file=sys.stderr)
+    return pages
+
+
+def widescreen(pages):
+    """Expand the design grid and hit areas together. Keep map offsets in native pixels."""
+    for page in pages:
+        for w in page["widgets"]:
+            x, y, width, height = w["rect"]
+            factor, origin = 1440 / W, 0
+            if page["id"] == "map" and y < 940 and width != W:
+                if x < 940:
+                    w["rect"] = [x + 50, y, width, height]
+                    continue
+                factor, origin = 1.45, 50 + 942 * (1 - 1.45)
+            left = round(origin + x * factor)
+            size = round(origin + (x + width) * factor) - left
+            if w["type"] == "image" and width == height:
+                left += (size - width) // 2
+                size = width
+            w["rect"] = [left, y, size, height]
+            for field in ("repeat_dx", "wrap_width", "_box_w"):
+                if field in w:
+                    w[field] = round(w[field] * factor)
     return pages
 
 
@@ -1230,8 +1259,6 @@ def manifest(game_key):
         lab([24, 940, 560, 22], "Toca un Pokémon para ver su ficha.", scale=3, color=GREY,
             hide_bind="sv.warn", keep_max=0),
         lab([24, 940, 580, 22], bind="sv.status", scale=3, color="#FFFFE08A", need_bind="sv.warn"),
-        lab([620, 946, 600, 10], bind="sv.scan.text", scale=2, color="#FFFFE08A"),
-        lab([620, 958, 600, 10], bind="sv.learn.text", scale=2, color="#FFB8F0FF"),
     ] + tab_bar("party")
     # Scarlet shows the player's own cover art when there is one (art/splash_s.png, not in the public
     # repository: it is fan art); otherwise both games use the generated start screen.
@@ -1260,6 +1287,10 @@ def manifest(game_key):
             lab([1060, 1040, 160, 24], VERSION, scale=4, color="#B0FFFFFF", align="right"),
         ]
 
+    actions["title_a"] = {"kind": "button", "button": "A", "frames": 4}
+    waiting += [img([100, 668, 188, 70], A("pill.png")),
+                lab([100, 680, 188, 48], "A", scale=9, color=WHITE, align="center"),
+                tap([100, 668, 188, 70], "title_a")]
     pages = themeify(localize(anchor_text([
         {"id": "waiting", "widgets": waiting},
         {"id": "party", "widgets": party},
@@ -1278,20 +1309,20 @@ def manifest(game_key):
                   "its HP...) and its matchups, Pokédex, bag, the region's map with you on it and a trainer "
                   "card. Ships no game text or art: names, data, icons and the map come from the player's own "
                   "game files (romfs); Pokémon pictures optionally from the player's user: folder. The UI art "
-                  "and the font (Barlow Condensed, SIL OFL 1.1) are the companion's own.",
+                  "is original. The CJK font is licensed under SIL OFL 1.1.",
         "min_runtime": 17,
         "requires_module": True,
-        "canvas_w": W,
+        "canvas_w": 1440,
         "canvas_h": H,
         "background": PAGE_BG,
-        "font": "file:font/barlow.mfnt",
-        "font_atlas": "file:font/barlow.png",
+        "font": "file:font/metrics.mfnt",
+        "font_atlas": "file:font/atlas.png",
         "flags": {"sel": 0, "dtab": 0, "theme": 0, "lang": 0},
         # runtime 17: theme and language as settings, so Eden Duo keeps them between sessions
-        "settings": [{"flag": "lang", "label": "Language / Idioma", "type": "choice",
-                      "choices": ["Auto", "English", "Español"], "default": 0},
-                     {"flag": "theme", "label": "Theme / Tema", "type": "choice",
-                      "choices": ["Dark / Oscuro", "Light / Claro"], "default": 0}],
+        "settings": [{"flag": "lang", "label": "语言 / Language / Idioma", "type": "choice",
+                      "choices": ["简体中文", "English", "Español", "繁體中文", "自动 / Auto"], "default": 0},
+                     {"flag": "theme", "label": "主题 / Theme / Tema", "type": "choice",
+                      "choices": ["深色 / Dark / Oscuro", "浅色 / Light / Claro"], "default": 0}],
         # Which slot / detail tab is shown is decided here, not by the module: on some runtimes
         # a module's sample() runs before the tick's flags are published and only ever sees the
         # default (the Super Mario Odyssey module documents the same). Derived values are
@@ -1300,7 +1331,7 @@ def manifest(game_key):
                    + [{"name": k, "expr": v} for k, v in CARD_GATES.items()] + LANG_GATES + THEME_GATES,
         "debug_page": True,
         "actions": actions,
-        "pages": pages,
+        "pages": widescreen(pages),
         "page_binds": [
             {"point": "sv.home", "equals": 0,
              "when_equal": {"page": "waiting", "transition": "fade", "duration_ms": 200},
@@ -1328,12 +1359,9 @@ def main(root, art):
         shutil.copytree(src, d / "art", ignore=shutil.ignore_patterns("barlow.*", "nunito.*", "LICENSE-*"))
         if (d / "font").exists():
             shutil.rmtree(d / "font")
-        (d / "font").mkdir(parents=True, exist_ok=True)
-        for f in ["barlow.mfnt", "barlow.png"]:
-            shutil.copy(art / f, d / "font" / f)
-        shutil.copy(art / "LICENSE-Barlow-OFL.txt", d / "font" / "LICENSE-Barlow-OFL.txt")
+        shutil.copytree(art.parent / "zh-font", d / "font")
         ART_DIR = src
-        (d / "manifest.json").write_text(json.dumps(manifest(key), indent=1, ensure_ascii=False) + "\n")
+        (d / "manifest.json").write_text(json.dumps(manifest(key), indent=1, ensure_ascii=False) + "\n", encoding="utf8")
         print("wrote", d)
 
 

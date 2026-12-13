@@ -48,7 +48,7 @@ The map isn't a single image. It is made of tiles in
 
 The module joins them into a 2048 px mosaic and crops it for the zoom. Scale (from RaidCrawler):
 
-- Paldea: `u = x/5000`, `v = (z+5500)/5000`;
+- Paldea: `u = x/5000`, `v = (z+5000)/5000`;
 - Kitakami and Blueberry: 2000, with an offset of 2000.
 
 ## Interface language

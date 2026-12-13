@@ -193,6 +193,9 @@ def validate_staged_package(staged: Path, package_manifest: dict, expected_title
                 check_file_references(child)
         elif isinstance(value, str) and value.startswith("file:"):
             reference = value[5:]
+            # Eden resolves paged font atlas templates at runtime.
+            if value == ds_manifest.get("font_atlas") and "{p}" in reference:
+                reference = reference.replace("{p}", "0")
             parsed = PurePosixPath(reference)
             if not reference or parsed.is_absolute() or ".." in parsed.parts:
                 raise PackageError(f"manifest file reference escapes dualscreen/: {value}")

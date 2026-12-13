@@ -27,7 +27,8 @@ class Font:
         self.g = {}
         for i in range(1, n):
             self.g[0x1F + i] = struct.unpack_from("<HHHHhhH", d, first + i * 14)
-        self.atlas = Image.open(atlas).convert("RGBA")
+        self.atlas = atlas
+        self.pages = {}
         self.cache = {}
 
     def width(self, s, scale):
@@ -50,7 +51,10 @@ class Font:
                     gw, gh = max(1, int(w * r)), max(1, int(h * r))
                     key = (ord(c), gw, gh)
                     if key not in self.cache:
-                        self.cache[key] = self.atlas.crop((gx_, gy_, gx_ + w, gy_ + h)).resize((gw, gh), Image.LANCZOS).getchannel("A")
+                        page, gy_ = divmod(gy_, 512) if "{p}" in self.atlas else (0, gy_)
+                        if page not in self.pages:
+                            self.pages[page] = Image.open(self.atlas.format(p=page)).convert("RGBA")
+                        self.cache[key] = self.pages[page].crop((gx_, gy_, gx_ + w, gy_ + h)).resize((gw, gh), Image.LANCZOS).getchannel("A")
                     mask = self.cache[key]
                     px, py = int(pen + bx * r), int(base - by * r)
                     if pass_ == 0:
@@ -65,7 +69,7 @@ class Font:
 
 
 def main(ds, page_id, snap_path, user_dir, out):
-    m = json.load(open(os.path.join(ds, "manifest.json")))
+    m = json.load(open(os.path.join(ds, "manifest.json"), encoding="utf8"))
     snap = {}
     for line in open(snap_path, encoding="utf-8"):
         kind, k, v = line.rstrip("\n").split("\t", 2)
@@ -74,7 +78,7 @@ def main(ds, page_id, snap_path, user_dir, out):
         snap.setdefault("@flag:" + k, v)
     for k, v in os.environ.items():  # PREVIEW_FLAG_sel=2 sets @flag:sel
         if k.startswith("PREVIEW_FLAG_"):
-            snap["@flag:" + k[len("PREVIEW_FLAG_"):]] = int(v)
+            snap["@flag:" + k[len("PREVIEW_FLAG_"):].lower()] = int(v)
     for d in m.get("derived", []):  # the forms this package uses, in manifest order
         if "cmp" in d and d["cmp"] == "eq":
             a, b = d["a"], d["b"]
